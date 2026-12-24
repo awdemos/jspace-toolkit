@@ -1,55 +1,60 @@
 # J-Space Toolkit
 
-A white-box interpretability toolkit for decoder-only transformers that implements the **Jacobian Lens (J-Lens)** and **J-space** methods from ["Verbalizable Representations of Features and the Grand Convergence of Mechanistic Interpretability"](https://transformer-circuits.pub/2025/jan-update/index.html).
+A Python toolkit for looking inside decoder-only transformer language models. It trains a linear "Jacobian Lens" (J-Lens) per layer so a mid-sequence hidden state can be read out as a token distribution, decomposes those states into sparse vocabulary-aligned directions, and lets you edit them to see what changes downstream.
 
-In plain English: it trains a cheap linear lens that lets you peek inside a model mid-sequence and ask, "If this layer's hidden state could talk, which tokens would it say next?" It then decomposes those hidden states into a sparse, human-readable vocabulary of "J-lens vectors" and lets you edit them causally.
+It implements the **Jacobian Lens (J-Lens)** and **J-space** methods described in ["Verbalizable Representations of Features and the Grand Convergence of Mechanistic Interpretability"](https://transformer-circuits.pub/2025/jan-update/index.html).
 
-> **Disclaimer:** This is an early research implementation. It has not been peer reviewed and could contain errors. Use it as a starting point for your own experiments. Bug reports and pull requests are very welcome.
+In plain English: the J-Lens is a cheap linear map that answers "if this layer's hidden state could talk, which tokens would it say next?" **J-space** is the span of the resulting J-lens vectors, so a hidden state can be written as a sparse, human-readable mixture of vocabulary directions and then edited.
 
 ---
 
 ## What you get
 
-- **Train a J-Lens** for every layer of any `transformers` decoder-only model.
+- **Train a J-Lens** for the layers of a decoder-only `transformers` model.
 - **Read out intermediate layers** into token distributions without running the rest of the model.
 - **Decompose activations** into sparse non-negative J-space coefficients.
 - **Intervene causally** with coordinate swaps, top-k ablations, and steering vectors.
-- **Auto-discover the workspace band** where the model's representations become verbalizable.
+- **Auto-discover the workspace band**, the range of layers where representations become verbalizable.
 - **Memory-mapped caching** so you train once and reuse the lens matrices.
-- **CLI + notebook demos** for quick exploration.
+- **CLI scripts and a notebook** for exploration.
+
+The demos and the test suite use small GPT-2 variants (`sshleifer/tiny-gpt2`), so larger or differently structured models are untested.
 
 ---
 
 ## Install
 
+Prerequisites: Python 3.11 or newer. Dependencies are pinned in `pyproject.toml` (torch, transformers, accelerate, safetensors, numpy, scipy, scikit-learn, matplotlib, rich). The scripts download model weights from HuggingFace on first run, so they need network access.
+
 ```bash
-git clone <repo>
+git clone https://github.com/awdemos/jspace-toolkit.git
 cd jspace-toolkit
 pip install -e ".[dev]"
 ```
 
-For a reproducible install, use the committed `uv.lock` (or
-`requirements.txt` with hashes).
+For a reproducible environment, use the committed `uv.lock`:
+
+```bash
+uv sync
+# or
+uv pip install -e ".[dev]"
+```
 
 ---
 
 ## Security note
 
-This toolkit loads and executes model code from HuggingFace repositories. Only
-load models you trust. The CLI does **not** accept `--hf-token`; use the
-`HF_TOKEN` environment variable or `huggingface-cli login`. By default only a
-small allowlist of model IDs may be loaded; use `--allow-unlisted-model` and
-`--model-revision` only after reviewing the repository.
+This toolkit loads and executes model code from HuggingFace repositories. Only load models from repositories you trust, and pin a revision when it matters. Authenticate with the `HF_TOKEN` environment variable or `huggingface-cli login` rather than passing credentials on a command line. See `SECURITY.md` for reporting issues.
 
 ---
 
-## 30-second CLI demo
+## CLI demo
 
 ```bash
 # 1. Build a tiny corpus
 python scripts/prepare_corpus.py --n 1024 --out corpus.json
 
-# 2. Train the lens (uses sshleifer/tiny-gpt2 by default, finishes on CPU)
+# 2. Train the lens
 python -m scripts.train_lens \
   --model sshleifer/tiny-gpt2 \
   --corpus corpus.json \
@@ -60,9 +65,11 @@ python -m scripts.train_lens \
 # Matrices land in lens_cache/<fingerprint>/
 ```
 
-The entry point is also registered as `train-jspace-lens` after pip install.
+Run `--help` on either script for the full flag list. After `pip install`, the training script is also available as the `train-jspace-lens` entry point.
 
 ### CKA workspace-geometry plot
+
+CKA (centered kernel alignment) measures how similar two layers' representations are, layer by layer.
 
 ```bash
 # 1. Build a tiny corpus
@@ -80,16 +87,18 @@ python -m scripts.workspace_geometry \
 #   cka_block.png     - heatmap of layer-by-layer CKA with inferred workspace overlay
 #   layer_metrics.png - per-layer kurtosis / accuracy / autocorrelation figure
 #   metrics.json      - workspace boundaries + CKA statistics
-#   report.html       - self-contained visual report (pass --no-report to skip)
+#   report.html       - self-contained visual report
 ```
 
-`--n-probes` controls how many vocabulary tokens are used as shared probes for the geometry (default 4096). For tiny models on CPU, use a smaller value such as 256 or 512 to keep memory low.
+`--n-probes` controls how many vocabulary tokens are used as shared probes for the geometry. `--n-probes` and `--max-positions` are the main knobs for memory use on CPU; lower them for tiny models.
 
-![workspace_geometry.py in action — rich terminal UI, styled plots, and a self-contained HTML report](assets/beautiful_output_demo.gif)
+![Terminal output and HTML report produced by scripts/workspace_geometry.py](assets/beautiful_output_demo.gif)
 
 ---
 
 ## What the code looks like
+
+`demo.ipynb` is the maintained walkthrough. The gist:
 
 ```python
 import torch
@@ -109,7 +118,7 @@ from jspace.interventions import coordinate_swap, apply_intervention
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 model, tokenizer = load_model("gpt2", device)
 
-# Train J_l matrices for every layer (cached on disk)
+# Train J_l matrices (cached on disk)
 texts = ["The capital of France is", "The capital of Japan is"]
 enc = tokenizer(texts, return_tensors="pt", padding=True)
 J = train_jacobian_lens(
@@ -130,8 +139,8 @@ h_8 = residuals[8][0, -1]  # last position of the first sequence
 top_ids, top_probs = lens_readout(h_8, J[8], W_U, norm)
 print(tokenizer.decode(top_ids.tolist()))
 
-# Decompose a hidden state into sparse J-space coefficients
-# Pass the pre-built dictionary V = W_U @ J_l (rows are the J-lens vectors) ...
+# Decompose a hidden state into sparse J-space coefficients.
+# V = W_U @ J_l is the dictionary whose rows are the J-lens vectors.
 V = W_U @ J[8]
 coeffs, h_J, h_perp = decompose_jspace(h_8, V=V, k=10)
 
@@ -154,20 +163,27 @@ edited_logits = apply_intervention(
 )
 ```
 
+---
+
+## Repository layout
 
 ```
 jspace/
 ├── model_adapter.py    # HuggingFace loading, residual caching, final norm helpers
-├── jacobian_lens.py  # Train J_l with batched VJP and causal future-position averaging
-├── readout.py        # lens_readout, token_logit, token_similarity
-├── decomposition.py  # sparse non-negative OMP + J-space occupancy
-├── interventions.py  # swap, ablate, steer, and causal hook runner
-├── discovery.py      # CKA / kurtosis / accuracy workspace discovery
-└── utils.py          # memory-mapped cache helpers
+├── jacobian_lens.py    # train J_l with batched VJP (vector-Jacobian products)
+├── readout.py          # lens_readout, token_logit, token_similarity
+├── decomposition.py    # sparse non-negative OMP (orthogonal matching pursuit)
+├── interventions.py    # swap, ablate, steer, and causal hook runner
+├── discovery.py        # CKA / kurtosis / accuracy workspace discovery
+├── validation.py       # checks on inputs and results
+├── viz.py              # plotting helpers
+└── utils.py            # memory-mapped cache helpers
 scripts/
-├── prepare_corpus.py     # tiny corpus generator for demos
-├── train_lens.py         # CLI entry point for training
-├── workspace_geometry.py # CKA workspace-geometry plot + metrics
+├── prepare_corpus.py       # tiny corpus generator for demos
+├── train_lens.py           # CLI entry point for training
+├── workspace_geometry.py   # CKA workspace-geometry plot + metrics
+├── inline_image.py         # helper for embedding images in the notebook
+├── record_readme_demo.sh   # records the demo GIF in assets/
 └── __init__.py
 tests/                # pytest suite using sshleifer/tiny-gpt2
 demo.ipynb            # interactive walkthrough
@@ -181,14 +197,14 @@ demo.ipynb            # interactive walkthrough
 pytest tests/ -v
 ```
 
-The suite uses `sshleifer/tiny-gpt2` so the Jacobian pass runs comfortably on CPU.
+The suite uses `sshleifer/tiny-gpt2` so the Jacobian pass runs comfortably on CPU. Tests marked `slow` download models or run full training.
 
 ---
 
 ## Notes
 
-- The J-Lens is trained in FP32 for gradient accuracy. You can use BF16 for larger models at the cost of some approximation.
-- Layers with `d_model > 8192` are cached with memory-mapped files automatically.
+- The J-Lens is trained in FP32 (32-bit floating point) for gradient accuracy. BF16 (16-bit) can be used for larger models at the cost of some approximation.
+- Large layers are cached to disk with memory-mapped files.
 - `target_layer` stops the forward pass at a fixed penultimate layer and filters source layers accordingly, matching the paper's definition of `J_{l → L-1}`.
 
 ---
