@@ -1,12 +1,5 @@
 # J-Space Toolkit
 
-<!-- product-intro-video -->
-<a href="https://github.com/awdemos/jspace-toolkit/releases/download/intro-video/awdemos-jspace-toolkit-intro.mp4?v=3"><img src="https://github.com/awdemos/jspace-toolkit/releases/download/intro-video/awdemos-jspace-toolkit-preview.gif?v=3" alt="J-Space Toolkit intro video preview (click for full video with sound)" width="100%"></a>
-
-<p align="center"><a href="https://github.com/awdemos/jspace-toolkit/releases/download/intro-video/awdemos-jspace-toolkit-intro.mp4?v=3">Watch or download the intro video with sound (MP4)</a> | <a href="https://github.com/awdemos/jspace-toolkit/releases/download/intro-video/awdemos-jspace-toolkit-poster.jpg?v=3">Poster image</a></p>
-<!-- /product-intro-video -->
-
-
 A Python toolkit for looking inside decoder-only transformer language models. It trains a linear "Jacobian Lens" (J-Lens) per layer so a mid-sequence hidden state can be read out as a token distribution, decomposes those states into sparse vocabulary-aligned directions, and lets you edit them to see what changes downstream.
 
 It implements the **Jacobian Lens (J-Lens)** and **J-space** methods described in ["Verbalizable Representations of Features and the Grand Convergence of Mechanistic Interpretability"](https://transformer-circuits.pub/2025/jan-update/index.html).
