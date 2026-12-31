@@ -1,5 +1,7 @@
 # J-Space Toolkit
 
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/awdemos)
+
 A Python toolkit for looking inside decoder-only transformer language models. It trains a linear "Jacobian Lens" (J-Lens) per layer so a mid-sequence hidden state can be read out as a token distribution, decomposes those states into sparse vocabulary-aligned directions, and lets you edit them to see what changes downstream.
 
 It implements the **Jacobian Lens (J-Lens)** and **J-space** methods described in ["Verbalizable Representations of Features and the Grand Convergence of Mechanistic Interpretability"](https://transformer-circuits.pub/2025/jan-update/index.html).
